@@ -1,6 +1,7 @@
 <script lang="ts">
   import keycodes from '../utility/keycodes';
   import _ from 'lodash';
+  import { focusActiveTabContent } from '../utility/explorerFocus';
   
   export let list;
   export let selectedObjectStore;
@@ -12,6 +13,8 @@
   export let onScrollTop = null;
   export let onFocusFilterBox = null;
   export let getDefaultFocusedItem = null;
+  // ArrowRight / ArrowLeft call handleExpansion (DataGrip-like tree navigation)
+  export let expandWithArrows = false;
 
   let isListFocused = false;
   let domDiv = null;
@@ -66,6 +69,11 @@
       handleObjectClick?.(getSelectedObject(), 'keyEnter');
       ev.preventDefault();
     }
+    if (ev.keyCode == keycodes.escape) {
+      // DataGrip-like: Esc in the explorer returns to the open tab
+      focusActiveTabContent();
+      ev.preventDefault();
+    }
     if (ev.keyCode == keycodes.pageDown) {
       selectByDiff(10);
       ev.preventDefault();
@@ -87,6 +95,11 @@
         handleObjectClick?.(listInstance[listInstance.length - 1], 'keyArrow');
       }
     }
+    if (expandWithArrows && (ev.keyCode == keycodes.rightArrow || ev.keyCode == keycodes.leftArrow)) {
+      const selected = getSelectedObject();
+      if (selected) handleExpansion?.(selected, ev.keyCode == keycodes.rightArrow);
+      ev.preventDefault();
+    }
     if (ev.keyCode == keycodes.numPadAdd) {
       handleExpansion?.(getSelectedObject(), true);
     }
@@ -107,6 +120,19 @@
       onFocusFilterBox?.(text);
       ev.preventDefault();
     }
+  }
+
+  /** Focuses the list, keeping the selected item (when there is none, the default or first item is used). */
+  export function focusList() {
+    domDiv?.focus();
+  }
+
+  export function containsFocus() {
+    return !!domDiv && domDiv.contains(document.activeElement);
+  }
+
+  export function isVisible() {
+    return !!domDiv?.offsetParent;
   }
 
   export function focusFirst() {

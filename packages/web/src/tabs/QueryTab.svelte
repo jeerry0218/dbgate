@@ -7,6 +7,7 @@
   import { copyTextToClipboard } from '../utility/clipboard';
   import yaml from 'js-yaml';
   import { __t, _t } from '../translations';
+  import { isMac } from '../utility/common';
 
   const getCurrentEditor = () => getActiveComponent('QueryTab');
 
@@ -76,6 +77,31 @@
     testEnabled: () =>
       getCurrentEditor() != null && !getCurrentEditor()?.isBusy() && getCurrentEditor()?.hasConnection(),
     onClick: () => getCurrentEditor().executeCurrent(),
+  });
+  registerCommand({
+    id: 'query.gotoDeclaration',
+    category: __t('command.query', { defaultMessage: 'Query' }),
+    name: __t('command.query.gotoDeclaration', { defaultMessage: 'Go to declaration' }),
+    keyText: 'F12',
+    testEnabled: () => getCurrentEditor()?.sqlAssistEnabled(),
+    onClick: () => getCurrentEditor().gotoDeclaration(),
+  });
+  registerCommand({
+    id: 'query.quickDocumentation',
+    category: __t('command.query', { defaultMessage: 'Query' }),
+    name: __t('command.query.quickDocumentation', { defaultMessage: 'Quick documentation' }),
+    // same as DataGrip (macOS: Ctrl+J, Windows/Linux: Ctrl+Q)
+    keyText: isMac() ? 'Ctrl+J | Ctrl+Q' : 'Ctrl+Q',
+    testEnabled: () => getCurrentEditor()?.sqlAssistEnabled(),
+    onClick: () => getCurrentEditor().showQuickDocumentation(),
+  });
+  registerCommand({
+    id: 'query.showContextActions',
+    category: __t('command.query', { defaultMessage: 'Query' }),
+    name: __t('command.query.showContextActions', { defaultMessage: 'Show context actions' }),
+    keyText: 'Alt+Enter',
+    testEnabled: () => getCurrentEditor()?.sqlAssistEnabled(),
+    onClick: () => getCurrentEditor().showContextActions(),
   });
   registerCommand({
     id: 'query.toggleAutoExecute',
@@ -340,6 +366,22 @@
 
   export function getTabId() {
     return tabid;
+  }
+
+  export function sqlAssistEnabled() {
+    return isSqlEditor() && !!conid && !!database;
+  }
+
+  export function gotoDeclaration() {
+    domEditor?.gotoDeclaration?.();
+  }
+
+  export function showQuickDocumentation() {
+    domEditor?.showQuickDocumentation?.();
+  }
+
+  export function showContextActions() {
+    domEditor?.showContextActions?.();
   }
 
   export function hasConnection() {
@@ -730,6 +772,10 @@
       { command: 'query.formatCode' },
       { command: 'query.insertSqlJoin' },
       { divider: true },
+      { command: 'query.gotoDeclaration' },
+      { command: 'query.quickDocumentation' },
+      { command: 'query.showContextActions' },
+      { divider: true },
       { command: 'query.save' },
       { command: 'query.saveAs' },
       { divider: true },
@@ -797,6 +843,7 @@
               bind:this={domEditor}
               onExecuteFragment={(sql, startLine) => executeCore(sql, startLine, 'fragment')}
               {errorMessages}
+              enableObjectNavigation
             />
           {:else}
             <AceEditor

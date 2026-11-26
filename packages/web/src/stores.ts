@@ -248,7 +248,15 @@ export const loadingSchemaLists = writable({}); // dict [`${conid}::${database}`
 export const lastUsedDefaultActions = writableWithStorage({}, 'lastUsedDefaultActions');
 
 export const selectedDatabaseObjectAppObject = writable(null);
-export const focusedConnectionOrDatabase = writable<{ conid: string; database?: string; connection: any }>(null);
+// in the DataGrip-like explorer tree, an object node (table, view...) can be focused too
+export const focusedConnectionOrDatabase = writable<{
+  conid: string;
+  database?: string;
+  connection: any;
+  objectTypeField?: string;
+  schemaName?: string;
+  pureName?: string;
+}>(null);
 
 export const focusedTreeRedisKey = writable<{ key: string; type: string; text: string }>(null);
 

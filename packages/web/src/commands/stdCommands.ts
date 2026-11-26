@@ -26,6 +26,7 @@ import { getCurrentConfig, getCurrentDatabase } from '../stores';
 import './recentDatabaseSwitch';
 import './changeDatabaseStatusCommand';
 import hasPermission from '../utility/hasPermission';
+import { focusDatabaseExplorer, showSidebarWidget } from '../utility/explorerFocus';
 import _ from 'lodash';
 import { findEngineDriver } from 'dbgate-tools';
 import { openArchiveFolder } from '../utility/openArchiveFolder';
@@ -96,6 +97,33 @@ registerCommand({
   toolbarName: __t('command.sidebar.toggleToolbar', { defaultMessage: 'Toggle sidebar' }),
   keyText: 'CtrlOrCommand+B',
   onClick: () => visibleWidgetSideBar.update(x => !x),
+});
+
+registerCommand({
+  id: 'database.focusExplorer',
+  category: __t('command.database', { defaultMessage: 'Database' }),
+  name: __t('command.database.focusExplorer', { defaultMessage: 'Focus database explorer' }),
+  // DataGrip: Cmd+1 / Alt+1 (Database Explorer); pressing it again switches between table list and connections
+  keyText: 'CtrlOrCommand+1',
+  onClick: () => focusDatabaseExplorer(),
+});
+
+registerCommand({
+  id: 'widgets.showFiles',
+  category: __t('command.widgets', { defaultMessage: 'Widgets' }),
+  name: __t('command.widgets.showFiles', { defaultMessage: 'Show favorites & saved files' }),
+  keyText: 'CtrlOrCommand+2',
+  testEnabled: () => hasPermission('widgets/file'),
+  onClick: () => showSidebarWidget('file'),
+});
+
+registerCommand({
+  id: 'widgets.showHistory',
+  category: __t('command.widgets', { defaultMessage: 'Widgets' }),
+  name: __t('command.widgets.showHistory', { defaultMessage: 'Show query history & closed tabs' }),
+  keyText: 'CtrlOrCommand+3',
+  testEnabled: () => hasPermission('widgets/history'),
+  onClick: () => showSidebarWidget('history'),
 });
 
 registerCommand({

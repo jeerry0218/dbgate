@@ -263,6 +263,15 @@
     getSubCommands: () => getCurrentDataGrid().buildFindMenu(),
   });
   registerCommand({
+    id: 'dataGrid.openRelatedRows',
+    category: __t('command.datagrid', { defaultMessage: 'Data grid' }),
+    name: __t('command.datagrid.openRelatedRows', { defaultMessage: 'Go to related rows' }),
+    // DataGrip: Jump to Source / Related Rows (macOS keymap Cmd+Down)
+    keyText: 'CtrlOrCommand+ArrowDown',
+    testEnabled: () => getCurrentDataGrid()?.relatedRowsEnabled(),
+    onClick: () => getCurrentDataGrid().openRelatedRows(),
+  });
+  registerCommand({
     id: 'dataGrid.hideColumn',
     category: __t('command.datagrid', { defaultMessage: 'Data grid' }),
     name: __t('command.datgrid.hideColumn', { defaultMessage: 'Hide column' }),
@@ -446,7 +455,7 @@
   import DataFilterControl from './DataFilterControl.svelte';
   import createReducer from '../utility/createReducer';
   import keycodes from '../utility/keycodes';
-  import { copyRowsFormat, currentArchive } from '../stores';
+  import { commandsCustomized, copyRowsFormat, currentArchive, visibleCommandPalette } from '../stores';
   import {
     copyRowsFormatDefs,
     copyRowsToClipboard,
@@ -472,12 +481,18 @@
   import EditJsonModal from '../modals/EditJsonModal.svelte';
   import { apiCall } from '../utility/api';
   import getElectron from '../utility/getElectron';
-  import { isCtrlOrCommandKey, isMac } from '../utility/common';
+  import { getKeyTextFromEvent, isCtrlOrCommandKey, isMac, resolveKeyText } from '../utility/common';
   import { createGeoJsonFromSelection, selectionCouldBeShownOnMap } from '../elements/SelectionMapView.svelte';
   import ErrorMessageModal from '../modals/ErrorMessageModal.svelte';
   import EditCellDataModal from '../modals/EditCellDataModal.svelte';
   import { getDatabaseInfo, useDatabaseStatus, useSettings } from '../utility/metadataLoaders';
-  import { showSnackbarSuccess } from '../utility/snackbar';
+  import { showSnackbarInfo, showSnackbarSuccess } from '../utility/snackbar';
+  import {
+    findTargetForColumn,
+    formatRelatedRowsTarget,
+    getRelatedRowsTargets,
+    type RelatedRowsTarget,
+  } from './relatedRows';
   import { openJsonLinesData } from '../utility/openJsonLinesData';
   import contextMenuActivator from '../utility/contextMenuActivator';
   import InputTextModal from '../modals/InputTextModal.svelte';
@@ -1211,6 +1226,82 @@
     return res;
   }
 
+  export function relatedRowsEnabled() {
+    const table = display?.baseTable;
+    return !!table && (table.foreignKeys?.length > 0 || table.dependencies?.length > 0);
+  }
+
+  function openRelatedRowsTarget(target: RelatedRowsTarget) {
+    const baseTable = display.baseTable;
+    openNewTab(
+      {
+        title: target.pureName,
+        icon: 'img table',
+        tabComponent: 'TableDataTab',
+        // keyboard focus goes to the grid of the new tab, so navigation can continue (eg. Cmd+Down again)
+        focused: true,
+        props: {
+          schemaName: target.schemaName,
+          pureName: target.pureName,
+          conid,
+          database,
+          objectTypeField: 'tables',
+        },
+      },
+      {
+        grid: {
+          filters: _.fromPairs(
+            target.columns.map(col => [
+              col.refName,
+              getFilterValueExpression(
+                col.value,
+                baseTable.columns.find(x => x.columnName == col.baseName)?.dataType
+              ),
+            ])
+          ),
+        },
+      },
+      {
+        forceNewTab: true,
+      }
+    );
+  }
+
+  export function openRelatedRows() {
+    if (!isRegularCell(currentCell) || !relatedRowsEnabled()) return;
+    const targets = getRelatedRowsTargets(display.baseTable, grider.getRowData(currentCell[0]));
+    const direct = findTargetForColumn(targets, realColumnUniqueNames[currentCell[1]]);
+    if (direct) {
+      openRelatedRowsTarget(direct);
+    } else if (targets.length == 1) {
+      openRelatedRowsTarget(targets[0]);
+    } else if (targets.length > 1) {
+      visibleCommandPalette.set({
+        text: _t('datagrid.relatedRows', { defaultMessage: 'Related rows' }),
+        getSubCommands: () =>
+          targets.map(target => ({
+            text: formatRelatedRowsTarget(target),
+            icon: target.direction == 'references' ? 'img link' : 'img reference',
+            onClick: () => openRelatedRowsTarget(target),
+          })),
+      });
+    } else {
+      showSnackbarInfo(_t('datagrid.noRelatedRows', { defaultMessage: 'No related rows' }));
+    }
+  }
+
+  // true, when the keyboard event is the (possibly customized) shortcut of "Go to related rows"
+  function isRelatedRowsShortcut(event) {
+    const command = $commandsCustomized['dataGrid.openRelatedRows'];
+    if (!command?.enabled || !command.keyText) return false;
+    const keyText = getKeyTextFromEvent(event).toLowerCase();
+    return resolveKeyText(command.keyText)
+      .toLowerCase()
+      .split('|')
+      .map(x => x.trim())
+      .includes(keyText);
+  }
+
   export function hideColumn() {
     const columnIndexes = _.uniq(selectedCells.map(x => x[1]));
     for (const index of columnIndexes) {
@@ -1921,6 +2012,9 @@
         case keycodes.pageUp:
           return moveCurrentCell(0, currentCell[1], event);
         case keycodes.downArrow:
+          // tables with foreign keys: handled by "Go to related rows" command; Ctrl/Cmd+PageDown still goes to the last row
+          if (isRelatedRowsShortcut(event)) return null;
+          return moveCurrentCell(rowCount - 1, currentCell[1], event);
         case keycodes.pageDown:
           return moveCurrentCell(rowCount - 1, currentCell[1], event);
         case keycodes.leftArrow:
@@ -2233,6 +2327,7 @@
     { placeTag: 'edit' },
     { divider: true },
     { command: 'dataGrid.findColumn', hideDisabled: true },
+    { command: 'dataGrid.openRelatedRows', hideDisabled: true },
     { command: 'dataGrid.hideColumn', hideDisabled: true },
     { command: 'dataGrid.filterSelected' },
     { command: 'dataGrid.clearFilter' },

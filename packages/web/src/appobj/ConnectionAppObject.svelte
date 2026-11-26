@@ -1,5 +1,6 @@
 <script context="module">
   import { _t } from '../translations';
+  import { getExplorerLoadedObjectNames, isExplorerTreeMode } from '../utility/explorerTree';
   export const extractKey = data => data._id;
   export const createMatcher =
     (filter, cfg = DEFAULT_CONNECTION_SEARCH_SETTINGS) =>
@@ -17,7 +18,11 @@
           cfg.user ? user : null,
           cfg.engine ? engineDisplay : null,
         ],
-        cfg.database ? databases.map(x => x.name) : []
+        [
+          ...(cfg.database ? databases.map(x => x.name) : []),
+          // DataGrip-like explorer: loaded tables, views... of the connection's databases
+          ...(isExplorerTreeMode() ? getExplorerLoadedObjectNames(_id) : []),
+        ]
       );
     };
   export function openConnection(connection, disableExpand = false) {
@@ -561,6 +566,7 @@
     ? () => pinnedDatabases.update(list => list.filter(x => x?.connection?._id != data?._id))
     : null}
   isChoosed={data._id == $focusedConnectionOrDatabase?.conid &&
+    !$focusedConnectionOrDatabase?.pureName &&
     (data.singleDatabase
       ? $focusedConnectionOrDatabase?.database == data.defaultDatabase
       : !$focusedConnectionOrDatabase?.database)}

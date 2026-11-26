@@ -42,9 +42,12 @@
     extensions,
     focusedConnectionOrDatabase,
     getDatabaseObjectAppObjectSearchSettings,
+    getActiveTab,
     getSelectedDatabaseObjectAppObject,
     selectedDatabaseObjectAppObject,
   } from '../stores';
+  import { onDestroy } from 'svelte';
+  import { registerExplorerFocusTarget } from '../utility/explorerFocus';
   import newQuery from '../query/newQuery';
   import runCommand from '../commands/runCommand';
   import { apiCall } from '../utility/api';
@@ -224,6 +227,21 @@
   export function focus() {
     domListHandler?.focusFirst();
   }
+
+  // Cmd+1 focuses this list on the table of the active tab (DataGrip: Database Explorer / Select in Explorer)
+  const unregisterFocusTarget = registerExplorerFocusTarget({
+    pane: 'objects',
+    isVisible: () => !!domListHandler?.isVisible(),
+    containsFocus: () => !!domListHandler?.containsFocus(),
+    focus: () => {
+      const props = getActiveTab()?.props;
+      const item: any =
+        props && flatFilteredList.find((x: any) => matchDatabaseObjectAppObject({ ...x, conid, database }, props));
+      if (item) selectedDatabaseObjectAppObject.set({ ...item, conid, database });
+      domListHandler?.focusList();
+    },
+  });
+  onDestroy(unregisterFocusTarget);
 
   $: differentFocusedDb =
     $focusedConnectionOrDatabase &&

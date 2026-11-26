@@ -31,6 +31,26 @@
       data-testid="BehaviourSettings_useDiagnosticTools"
     />
 
+    <div class="heading">{_t('settings.databaseExplorer', { defaultMessage: 'Database explorer' })}</div>
+
+    <FormCheckboxField
+      name="explorer.treeMode"
+      label={_t('settings.explorer.treeMode', {
+        defaultMessage: 'Show tables, views and columns in the connection tree (DataGrip style)',
+      })}
+      defaultValue={true}
+      data-testid="BehaviourSettings_explorerTreeMode"
+    />
+
+    <FormCheckboxField
+      name="layout.hideIconBar"
+      label={_t('settings.layout.hideIconBar', {
+        defaultMessage: 'Hide the left icon bar (Cmd/Ctrl+1 explorer, +2 saved files, +3 query history)',
+      })}
+      defaultValue={true}
+      data-testid="BehaviourSettings_hideIconBar"
+    />
+
     <div class="heading">{_t('settings.tabPreviewMode', { defaultMessage: 'Tab Preview Mode' })}</div>
 
     <div class="tip">

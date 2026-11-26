@@ -40,6 +40,25 @@
   import { switchCurrentDatabase } from '../utility/common';
   import openNewTab from '../utility/openNewTab';
   import { openConnection } from '../appobj/ConnectionAppObject.svelte';
+  import ExplorerDatabaseContent from '../appobj/ExplorerDatabaseContent.svelte';
+  import * as databaseObjectAppObject from '../appobj/DatabaseObjectAppObject.svelte';
+  import { matchDatabaseObjectAppObject } from '../appobj/appObjectTools';
+  import { useSettings } from '../utility/metadataLoaders';
+  import {
+    expandedExplorerDatabases,
+    expandedExplorerObjects,
+    explorerDatabaseKey,
+    explorerObjectKey,
+    getExplorerLoadedObjectNames,
+    getExplorerVisibleObjects,
+    isExplorerTreeMode,
+    setExplorerDatabaseExpanded,
+    supportsExplorerObjectTree,
+  } from '../utility/explorerTree';
+  import { extensions, getActiveTab, selectedDatabaseObjectAppObject } from '../stores';
+  import { extractDbNameFromComposite, findEngineDriver } from 'dbgate-tools';
+  import { onDestroy } from 'svelte';
+  import { registerExplorerFocusTarget } from '../utility/explorerFocus';
   import {
     getBoolSettingsValue,
     getConnectionClickActionSetting,
@@ -56,6 +75,124 @@
 
   let filter = '';
   let domListHandler;
+
+  // DataGrip-like explorer tree: databases and single-database connections expand into their objects
+  const settings = useSettings();
+  $: treeMode = isExplorerTreeMode($settings);
+
+  function isConnectionExpandable(data, treeMode, openedConnections, openedSingleDatabaseConnections, extensions) {
+    if (!data.singleDatabase) return openedConnections.includes(data._id);
+    return (
+      treeMode &&
+      openedSingleDatabaseConnections.includes(data._id) &&
+      supportsExplorerObjectTree(findEngineDriver(data, extensions))
+    );
+  }
+
+  function setConnectionExpanded(data, value) {
+    if (data.singleDatabase) {
+      setExplorerDatabaseExpanded(data._id, data.defaultDatabase, value);
+    } else {
+      expandedConnections.update(old => (value ? _.uniq([...old, data._id]) : old.filter(x => x != data._id)));
+    }
+  }
+
+  // tree position: connections and databases are kept in focusedConnectionOrDatabase,
+  // objects (tables...) also in selectedDatabaseObjectAppObject (used by commands working with the selected object)
+  const treeSelectionStore = {
+    subscribe: focusedConnectionOrDatabase.subscribe,
+    set: value => {
+      focusedConnectionOrDatabase.set(value);
+      if (value?.pureName) {
+        selectedDatabaseObjectAppObject.set(
+          _.pick(value, ['conid', 'database', 'objectTypeField', 'pureName', 'schemaName'])
+        );
+      }
+    },
+    update: fn => treeSelectionStore.set(fn(getFocusedConnectionOrDatabase())),
+  };
+
+  function matchTreeNode(o1, o2) {
+    return (
+      o1?.conid == o2?.conid &&
+      o1?.database == o2?.database &&
+      (o1?.pureName ?? null) == (o2?.pureName ?? null) &&
+      (o1?.schemaName ?? null) == (o2?.schemaName ?? null) &&
+      (o1?.objectTypeField ?? null) == (o2?.objectTypeField ?? null)
+    );
+  }
+
+  function getParentNode(item) {
+    const con = item.connection;
+    if (item.pureName) {
+      // object -> database node (or the single-database connection node)
+      return con?.singleDatabase
+        ? { connection: con, conid: con._id, database: con.defaultDatabase }
+        : { connection: con, conid: item.conid, database: extractDbNameFromComposite(item.database) };
+    }
+    if (item.database && !con?.singleDatabase) {
+      return { connection: con, conid: item.conid, database: null };
+    }
+    return null;
+  }
+
+  // ArrowRight / ArrowLeft (DataGrip: expand, collapse or go to the parent node)
+  function handleTreeExpansion(item, value) {
+    const con = item.connection;
+    const goToParent = () => {
+      const parent = getParentNode(item);
+      if (parent) treeSelectionStore.set(parent);
+    };
+
+    if (item.pureName) {
+      const key = explorerObjectKey(item);
+      const expandable = ['tables', 'views', 'matviews'].includes(item.objectTypeField);
+      if (value) {
+        if (expandable) expandedExplorerObjects.update(list => _.uniq([...list, key]));
+      } else if ($expandedExplorerObjects.includes(key)) {
+        expandedExplorerObjects.update(list => list.filter(x => x != key));
+      } else {
+        goToParent();
+      }
+      return;
+    }
+
+    if (item.database && !con?.singleDatabase) {
+      const expanded = $expandedExplorerDatabases.includes(explorerDatabaseKey(item.conid, item.database));
+      if (value) setExplorerDatabaseExpanded(item.conid, item.database, true);
+      else if (expanded) setExplorerDatabaseExpanded(item.conid, item.database, false);
+      else goToParent();
+      return;
+    }
+
+    // connection node
+    if (value) {
+      const opened = con?.singleDatabase
+        ? $openedSingleDatabaseConnections.includes(con._id)
+        : $openedConnections.includes(con._id);
+      if (!opened) openConnection(con);
+      setConnectionExpanded(con, true);
+    } else {
+      setConnectionExpanded(con, false);
+    }
+  }
+
+  // Cmd+1 in the table list switches to this tree (see explorerFocus.ts)
+  const unregisterFocusTarget = registerExplorerFocusTarget({
+    pane: 'connections',
+    isVisible: () => !!domListHandler?.isVisible(),
+    containsFocus: () => !!domListHandler?.containsFocus(),
+    focus: () => {
+      // DataGrip-like explorer tree: land on the object of the active tab, when it is visible in the tree
+      const props = getActiveTab()?.props;
+      if (treeMode && props?.pureName) {
+        const item = getFocusFlatList().find(x => x.pureName && matchDatabaseObjectAppObject(x, props));
+        if (item) treeSelectionStore.set(item);
+      }
+      domListHandler?.focusList();
+    },
+  });
+  onDestroy(unregisterFocusTarget);
   let domContainer = null;
   let domFilter = null;
 
@@ -101,11 +238,25 @@
     const expanded = $expandedConnections;
     const opened = $openedConnections;
     const status = $serverStatus;
+    const collapsedGroups = $collapsedConnectionGroupNames;
+
+    // same order as rendered: folders sorted by name (AppObjectList sortGroups), collapsed folders skipped,
+    // then connections without a folder
+    const byParent = _.groupBy(connectionsWithParent, x =>
+      extractConnectionParent(x, $openedConnections, $openedSingleDatabaseConnections)
+    );
+    const visibleWithParent = _.flatten(
+      _.sortBy(_.keys(byParent))
+        .filter(group => !collapsedGroups.includes(group))
+        .map(group => byParent[group])
+    );
 
     const res = [];
-    for (const con of [...connectionsWithParent, ...connectionsWithoutParent]) {
+    for (const con of [...visibleWithParent, ...connectionsWithoutParent]) {
       const databases = getLocalStorage(`database_list_${con._id}`) || [];
-      if (!filterName(filter, con.displayName, con.server, ...databases.map(x => x.name))) {
+      // explorer tree: objects of loaded databases are searched too
+      const objectNames = treeMode ? getExplorerLoadedObjectNames(con._id) : [];
+      if (!filterName(filter, con.displayName, con.server, ...databases.map(x => x.name), ...objectNames)) {
         continue;
       }
 
@@ -115,9 +266,16 @@
         database: con.singleDatabase ? con.defaultDatabase : null,
       });
 
+      if (con.singleDatabase) {
+        // explorer tree: objects of an expanded single-database connection (only rendered nodes are published)
+        if (treeMode) res.push(...getExplorerVisibleObjects(con._id, con.defaultDatabase));
+        continue;
+      }
+
       if ((expanded.includes(con._id) && opened.includes(con._id) && status?.[con._id]?.name == 'ok') || filter) {
         for (const db of _.sortBy(databases, x => x.sortOrder ?? x.name)) {
-          if (!filterName(filter, con.displayName, con.server, db.name)) {
+          const dbObjectNames = treeMode ? getExplorerLoadedObjectNames(con._id, db.name) : [];
+          if (!filterName(filter, con.displayName, con.server, db.name, ...dbObjectNames)) {
             continue;
           }
 
@@ -126,6 +284,8 @@
             database: db.name,
             connection: con,
           });
+
+          if (treeMode) res.push(...getExplorerVisibleObjects(con._id, db.name));
         }
       }
     }
@@ -263,9 +423,10 @@
   <AppObjectListHandler
     bind:this={domListHandler}
     list={getFocusFlatList}
-    selectedObjectStore={focusedConnectionOrDatabase}
+    selectedObjectStore={treeSelectionStore}
     getSelectedObject={getFocusedConnectionOrDatabase}
-    selectedObjectMatcher={(o1, o2) => o1?.conid == o2?.conid && o1?.database == o2?.database}
+    selectedObjectMatcher={matchTreeNode}
+    expandWithArrows={treeMode}
     getDefaultFocusedItem={() =>
       $currentDatabase
         ? {
@@ -284,6 +445,12 @@
       const connectionClickAction = getConnectionClickActionSetting();
       const databaseClickAction = getDatabaseClickActionSetting();
       const openDetailOnArrows = getOpenDetailOnArrowsSettings();
+
+      if (data.pureName) {
+        // explorer tree: table, view... (preview on arrows, open + focus on Enter)
+        databaseObjectAppObject.handleObjectClick(data, clickAction);
+        return;
+      }
 
       if (data.database) {
         if (databaseClickAction == 'switch' && clickAction == 'leftClick') {
@@ -318,6 +485,10 @@
       }
     }}
     handleExpansion={(item, value) => {
+      if (treeMode) {
+        handleTreeExpansion(item, value);
+        return;
+      }
       if (item.database) {
         return;
       }
@@ -327,9 +498,10 @@
     <AppObjectList
       list={connectionsWithParent}
       module={connectionAppObject}
-      subItemsComponent={() => SubDatabaseList}
-      expandOnClick
-      isExpandable={data => $openedConnections.includes(data._id) && !data.singleDatabase}
+      subItemsComponent={data => (data.singleDatabase ? ExplorerDatabaseContent : SubDatabaseList)}
+      expandOnClick={data => (treeMode && data.singleDatabase ? 'expandOnly' : true)}
+      isExpandable={data =>
+        isConnectionExpandable(data, treeMode, $openedConnections, $openedSingleDatabaseConnections, $extensions)}
       {filter}
       passProps={{
         ...passProps,
@@ -337,13 +509,14 @@
         showPinnedInsteadOfUnpin: true,
         searchSettings: $connectionAppObjectSearchSettings,
       }}
-      getIsExpanded={data => $expandedConnections.includes(data._id) && !data.singleDatabase}
-      setIsExpanded={(data, value) => {
-        expandedConnections.update(old => (value ? [...old, data._id] : old.filter(x => x != data._id)));
-      }}
+      getIsExpanded={data =>
+        data.singleDatabase
+          ? treeMode && $expandedExplorerDatabases.includes(explorerDatabaseKey(data._id, data.defaultDatabase))
+          : $expandedConnections.includes(data._id)}
+      setIsExpanded={(data, value) => setConnectionExpanded(data, value)}
       groupIconFunc={chevronExpandIcon}
       groupFunc={data => extractConnectionParent(data, $openedConnections, $openedSingleDatabaseConnections)}
-      expandIconFunc={plusExpandIcon}
+      expandIconFunc={treeMode ? chevronExpandIcon : plusExpandIcon}
       onDropOnGroup={handleDropOnGroup}
       emptyGroupNames={$emptyConnectionGroupNames}
       sortGroups
@@ -356,9 +529,11 @@
     <AppObjectList
       list={connectionsWithoutParent}
       module={connectionAppObject}
-      subItemsComponent={() => SubDatabaseList}
-      expandOnClick
-      isExpandable={data => $openedConnections.includes(data._id) && !data.singleDatabase}
+      subItemsComponent={data => (data.singleDatabase ? ExplorerDatabaseContent : SubDatabaseList)}
+      expandOnClick={data => (treeMode && data.singleDatabase ? 'expandOnly' : true)}
+      expandIconFunc={treeMode ? chevronExpandIcon : plusExpandIcon}
+      isExpandable={data =>
+        isConnectionExpandable(data, treeMode, $openedConnections, $openedSingleDatabaseConnections, $extensions)}
       {filter}
       passProps={{
         ...passProps,
@@ -366,10 +541,11 @@
         showPinnedInsteadOfUnpin: true,
         searchSettings: $connectionAppObjectSearchSettings,
       }}
-      getIsExpanded={data => $expandedConnections.includes(data._id) && !data.singleDatabase}
-      setIsExpanded={(data, value) => {
-        expandedConnections.update(old => (value ? [...old, data._id] : old.filter(x => x != data._id)));
-      }}
+      getIsExpanded={data =>
+        data.singleDatabase
+          ? treeMode && $expandedExplorerDatabases.includes(explorerDatabaseKey(data._id, data.defaultDatabase))
+          : $expandedConnections.includes(data._id)}
+      setIsExpanded={(data, value) => setConnectionExpanded(data, value)}
     />
   </AppObjectListHandler>
   {#if $connections && $connections.length == 0 && $openedConnections.length == 0 && $commandsCustomized['new.connection']?.enabled && !$openedTabs.find(x => !x.closedTime && x.tabComponent == 'ConnectionTab' && !x.props?.conid)}

@@ -3,6 +3,7 @@ import {
   currentDatabase,
   focusedConnectionOrDatabase,
   getActiveTab,
+  getFocusedConnectionOrDatabase,
   getCurrentDatabase,
   getLockedDatabaseMode,
   openedTabs,
@@ -80,7 +81,15 @@ export async function handleAfterTabClick() {
 }
 
 currentDatabase.subscribe(currentDb => {
-  if (currentDb) {
+  const focused = getFocusedConnectionOrDatabase();
+  if (
+    currentDb &&
+    focused?.pureName &&
+    focused.conid == currentDb.connection?._id &&
+    extractDbNameFromComposite(focused.database) == extractDbNameFromComposite(currentDb.name)
+  ) {
+    // explorer tree: an object (table...) of this database is focused, keep it (eg. while browsing with arrows)
+  } else if (currentDb) {
     focusedConnectionOrDatabase.set({
       conid: currentDb.connection?._id,
       database:

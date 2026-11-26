@@ -234,6 +234,17 @@
     return editor.getValue();
   }
 
+  /** Text of the statement containing the given position (whole editor text, when it is not split). */
+  export function getCommandTextAt(row: number, column: number): string {
+    const part = (queryParts || []).find(
+      x =>
+        ((row == x.start.line && column >= x.start.column) || row > x.start.line) &&
+        ((row == x.end.line && column <= x.end.column) || row < x.end.line)
+    );
+    if (part) return part.text;
+    return editor?.getValue() || '';
+  }
+
   const requireEditorPlugins = () => {};
   requireEditorPlugins();
 

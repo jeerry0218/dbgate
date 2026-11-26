@@ -26,10 +26,22 @@
   import MultiTabsContainer from './tabpanel/MultiTabsContainer.svelte';
   import { currentThemeType } from './plugins/themes';
   import RightWidgetContainer from './widgets/RightWidgetContainer.svelte';
+  import SidebarHeaderStrip from './widgets/SidebarHeaderStrip.svelte';
+  import { useSettings } from './utility/metadataLoaders';
+  import { isIconBarHidden } from './utility/explorerTree';
 
   $: currentThemeTypeClass = $currentThemeType == 'dark' ? 'theme-type-dark' : 'theme-type-light';
 
   const isElectron = !!getElectron();
+
+  // the vertical icon bar can be replaced by a slim header of the left panel (setting "layout.hideIconBar")
+  const settings = useSettings();
+  $: hideIconBar = isIconBarHidden($settings);
+  $: if (hideIconBar) {
+    document.documentElement.style.setProperty('--dim-widget-icon-size', '0px');
+  } else {
+    document.documentElement.style.removeProperty('--dim-widget-icon-size');
+  }
 </script>
 
 <div class="not-supported" class:isElectron>
@@ -49,16 +61,27 @@
       <TitleBar />
     </div>
   {/if}
-  <div class="iconbar">
-    <WidgetIconPanel />
-  </div>
+  {#if !hideIconBar}
+    <div class="iconbar">
+      <WidgetIconPanel />
+    </div>
+  {/if}
   <div class="statusbar">
     <StatusBar />
   </div>
   {#if $selectedWidget && $visibleWidgetSideBar}
-    <div class="leftpanel">
-      <WidgetContainer />
-    </div>
+    {#if hideIconBar}
+      <div class="leftpanel with-header">
+        <SidebarHeaderStrip />
+        <div class="leftpanel-content">
+          <WidgetContainer />
+        </div>
+      </div>
+    {:else}
+      <div class="leftpanel">
+        <WidgetContainer />
+      </div>
+    {/if}
   {/if}
   <div class="tabs-container">
     <MultiTabsContainer />
@@ -131,6 +154,16 @@
     color: var(--theme-sidebar-foreground);
     display: flex;
     border-right: var(--theme-sidebar-border);
+  }
+
+  .leftpanel.with-header {
+    flex-direction: column;
+  }
+  .leftpanel-content {
+    flex: 1;
+    display: flex;
+    position: relative;
+    min-height: 0;
   }
 
   .rightpanel {

@@ -2,11 +2,17 @@
   import { _t } from '../translations';
   import { copyTextToClipboard } from '../utility/clipboard';
   import { objectTreeUsage } from './appObjectTools';
+  import { getExplorerLoadedObjectNames, isExplorerTreeMode } from '../utility/explorerTree';
 
   export const extractKey = props => props.name;
 
   export const createMatcher = filter => props => {
     const { name, displayName, server } = props;
+    if (isExplorerTreeMode()) {
+      // DataGrip-like explorer: also match loaded tables, views... of the database
+      const objectNames = getExplorerLoadedObjectNames(props.connection?._id, name);
+      if (objectNames.length > 0) return filterNameCompoud(filter, [name, displayName, server], objectNames);
+    }
     return filterName(filter, name, displayName, server);
   };
 
@@ -701,6 +707,7 @@ await dbgateApi.executeQuery(${JSON.stringify(
     extractDbNameFromComposite,
     extractPackageName,
     filterName,
+    filterNameCompoud,
     findEngineDriver,
     getConnectionLabel,
   } from 'dbgate-tools';
@@ -764,6 +771,7 @@ await dbgateApi.executeQuery(${JSON.stringify(
       passProps?.connectionColorFactory({ conid: data?.connection?._id, database: data.name }, null, null, false))}
   isBold={$currentDatabase?.connection?._id == data?.connection?._id &&
     extractDbNameFromComposite($currentDatabase?.name) == data.name}
+  on:dblclick
   on:dblclick={() => {
     switchCurrentDatabase(data);
     // passProps?.onFocusSqlObjectList?.();
@@ -815,7 +823,9 @@ await dbgateApi.executeQuery(${JSON.stringify(
         )
     : null}
   isChoosed={data.connection?._id == $focusedConnectionOrDatabase?.conid &&
-    data.name == $focusedConnectionOrDatabase?.database}
+    data.name == $focusedConnectionOrDatabase?.database &&
+    !$focusedConnectionOrDatabase?.pureName}
+  on:expand
   disableBoldScroll={!!$focusedConnectionOrDatabase}
   divProps={{
     'data-testid': `DatabaseAppObject_${data.name}`,

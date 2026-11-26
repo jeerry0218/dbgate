@@ -15,7 +15,8 @@
   export let module;
   export let data;
   export let subItemsComponent;
-  export let expandOnClick;
+  // true = double click toggles, 'expandOnly' = double click only expands; can be a function of data
+  export let expandOnClick: boolean | 'expandOnly' | ((data: any) => boolean | 'expandOnly');
   export let isExpandable = undefined;
   export let expandIconFunc = plusExpandIcon;
   export let checkedObjectsStore = null;
@@ -29,8 +30,10 @@
   let isExpandedCore = false;
 
   async function handleExpand() {
-    if (subItemsComponent && expandOnClick) {
+    const mode = typeof expandOnClick == 'function' ? expandOnClick(data) : expandOnClick;
+    if (subItemsComponent && mode) {
       await tick();
+      if (mode == 'expandOnly' && isExpanded) return;
       handleExpandButton();
     }
   }

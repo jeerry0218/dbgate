@@ -13,6 +13,7 @@
   export let list;
   export let module;
   export let subItemsComponent = undefined;
+  /** @type {boolean | 'expandOnly' | ((data: any) => boolean | 'expandOnly')} */
   export let expandOnClick = false;
   export let isExpandable = undefined;
   export let filter = undefined;

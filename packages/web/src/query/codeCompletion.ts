@@ -5,6 +5,15 @@ import analyseQuerySources from './analyseQuerySources';
 import { getStringSettingsValue } from '../settings/settingsTools';
 import { findEngineDriver, findDefaultSchema } from 'dbgate-tools';
 import { getExtensions } from '../stores';
+import {
+  createTableShortcut,
+  findSourceJoinedBeforeOn,
+  getForeignKeyJoinSuggestions,
+  getForeignKeyOnConditionSuggestions,
+  parseJoinBeforeOn,
+  quoteIdentifierIfNeeded,
+  resolveQuerySources,
+} from './sqlEditorAssist';
 
 const COMMON_KEYWORDS = [
   'select',
@@ -26,8 +35,56 @@ const COMMON_KEYWORDS = [
   'go',
 ];
 
-function createTableShortcut(name) {
-  return (_.upperFirst(_.camelCase(name)).match(/[A-Z]/g) || []).join('').toLowerCase();
+function getTextBeforeCursor(session, cursor, maxLines = 10) {
+  const lines = session.getLines(Math.max(0, cursor.row - maxLines), cursor.row);
+  lines[lines.length - 1] = lines[lines.length - 1].slice(0, cursor.column);
+  return lines.join('\n');
+}
+
+// DataGrip-like suggestions based on foreign keys:
+// "FROM customers c JOIN |" -> "orders o ON o.customer_id = c.id"
+// "FROM customers c JOIN orders o ON |" -> "o.customer_id = c.id"
+function getForeignKeyCompletions({
+  session,
+  cursor,
+  prefix,
+  sql,
+  dbinfo,
+  driver,
+  defaultSchema,
+  convertUpper,
+  settings,
+}) {
+  const textBeforeCursor = getTextBeforeCursor(session, cursor);
+  const textBeforePrefix = textBeforeCursor.slice(0, textBeforeCursor.length - (prefix || '').length);
+  const keyword = (textBeforePrefix.match(/([a-zA-Z_]+)\s+$/)?.[1] || '').toUpperCase();
+  if (keyword != 'JOIN' && keyword != 'ON') return [];
+
+  const sources = resolveQuerySources(sql, dbinfo, defaultSchema);
+  const options = {
+    quote: name => quoteIdentifierIfNeeded(name, driver),
+    useAliases: !!settings?.['sqlEditor.showTableAliasesInCodeCompletion'],
+    upperCaseKeywords: convertUpper,
+    defaultSchema,
+  };
+
+  const suggestions =
+    keyword == 'JOIN'
+      ? getForeignKeyJoinSuggestions(sources, dbinfo, options)
+      : getForeignKeyOnConditionSuggestions(
+          findSourceJoinedBeforeOn(textBeforePrefix, sources),
+          sources,
+          dbinfo,
+          options
+        );
+
+  return suggestions.map(x => ({
+    name: x.caption,
+    value: x.value,
+    caption: x.caption,
+    meta: keyword == 'JOIN' ? 'join' : 'join condition',
+    score: 1500,
+  }));
 }
 
 function createTableLikeList(schemaList, dbinfo, schemaCondition, getSettings) {
@@ -178,6 +235,17 @@ export function mountCodeCompletion({ conid, database, editor, getText, getSetti
             }));
           } else {
             list = [
+              ...getForeignKeyCompletions({
+                session,
+                cursor,
+                prefix,
+                sql: getText(),
+                dbinfo,
+                driver,
+                defaultSchema,
+                convertUpper,
+                settings: getSettings(),
+              }),
               ...(onlyTables ? [] : list),
               ...createTableLikeList(
                 schemaList,
@@ -229,6 +297,10 @@ export function mountCodeCompletion({ conid, database, editor, getText, getSetti
       }
 
       if (e.args == ' ' && /((from)|(join)|(update)|(call)|(exec)|(execute))\s*$/i.test(line)) {
+        editor.execCommand('startAutocomplete');
+      }
+
+      if (e.args == ' ' && /\bon\s+$/i.test(line) && parseJoinBeforeOn(getTextBeforeCursor(session, cursor))) {
         editor.execCommand('startAutocomplete');
       }
     }

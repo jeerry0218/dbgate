@@ -1,6 +1,7 @@
 <script lang="ts" context="module">
   import { copyTextToClipboard } from '../utility/clipboard';
   import { trackUsage } from '../utility/usageAnalytics';
+  import { focusActiveTabContent } from '../utility/explorerFocus';
   import { _t, _tval, type DefferedTranslationResult } from '../translations';
   import sqlFormatter from 'sql-formatter';
 
@@ -914,7 +915,7 @@
     //   return;
     // }
 
-    openDatabaseObjectDetail(
+    return openDatabaseObjectDetail(
       prefferedAction.tab,
       activeTabProps?.scriptTemplate,
       {
@@ -1065,7 +1066,12 @@
         break;
     }
 
-    return handleDatabaseObjectClick(data, { forceNewTab, tabPreviewMode, focusTab });
+    const opened = handleDatabaseObjectClick(data, { forceNewTab, tabPreviewMode, focusTab });
+    if (focusTab) {
+      // Enter / double click: continue in the opened table (data grid gets keyboard focus)
+      Promise.resolve(opened).then(() => focusActiveTabContent());
+    }
+    return opened;
   }
 
   export const TABLE_BACKUP_REGEX = /^_(.*)_(\d\d\d\d)-(\d\d)-(\d\d)-(\d\d)-(\d\d)-(\d\d)$/;
@@ -1083,6 +1089,7 @@
     openedTabs,
     pinnedTables,
     selectedDatabaseObjectAppObject,
+    focusedConnectionOrDatabase,
   } from '../stores';
   import openNewTab from '../utility/openNewTab';
   import { extractDbNameFromComposite, filterNameCompoud, getConnectionLabel } from 'dbgate-tools';
@@ -1173,7 +1180,9 @@
       ? () => pinnedTables.update(list => list.filter(x => !testEqual(x, data)))
       : null}
   extInfo={getExtInfo(data)}
-  isChoosed={matchDatabaseObjectAppObject($selectedDatabaseObjectAppObject, data)}
+  isChoosed={passProps?.explorerTree
+    ? matchDatabaseObjectAppObject($focusedConnectionOrDatabase, data)
+    : matchDatabaseObjectAppObject($selectedDatabaseObjectAppObject, data)}
   statusIconBefore={data.tablePermissionRole == 'read' ? 'icon lock' : null}
   on:click={() => handleObjectClick(data, 'leftClick')}
   on:middleclick={() => handleObjectClick(data, 'middleClick')}
@@ -1185,5 +1194,12 @@
   on:drop
   on:mousedown={() => {
     $selectedDatabaseObjectAppObject = _.pick(data, ['conid', 'database', 'objectTypeField', 'pureName', 'schemaName']);
+    if (passProps?.explorerTree) {
+      // DataGrip-like explorer tree: the clicked object is the keyboard position of the tree
+      $focusedConnectionOrDatabase = {
+        ..._.pick(data, ['conid', 'database', 'objectTypeField', 'pureName', 'schemaName']),
+        connection: passProps?.connection,
+      };
+    }
   }}
 />

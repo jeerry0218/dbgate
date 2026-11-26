@@ -1,7 +1,8 @@
 <script lang="ts">
   import { findEngineDriver } from 'dbgate-tools';
   import { currentDatabase, extensions, pinnedDatabases, pinnedTables, selectedWidget } from '../stores';
-  import { useConnectionInfo } from '../utility/metadataLoaders';
+  import { useConnectionInfo, useSettings } from '../utility/metadataLoaders';
+  import { isExplorerTreeMode } from '../utility/explorerTree';
 
   import PinnedObjectsList from './PinnedObjectsList.svelte';
   import ErrorInfo from '../elements/ErrorInfo.svelte';
@@ -25,6 +26,10 @@
   $: singleDatabase = $currentDatabase?.connection?.singleDatabase;
   $: database = $currentDatabase?.name;
 
+  // DataGrip-like explorer: tables, views... are shown in the connection tree instead of a separate panel
+  const settings = useSettings();
+  $: treeMode = isExplorerTreeMode($settings);
+
   $: correctCloudStatus =
     !conid ||
     (!showCloudConnection && !conid?.startsWith('cloud://')) ||
@@ -47,7 +52,8 @@
     ? _t('widget.collectionsContainers', { defaultMessage: 'Collections/containers' })
     : _t('widget.tablesViewsFunctions', { defaultMessage: 'Tables, views, functions' })}
   name="dbObjectsSql"
-  skip={!(
+  skip={treeMode ||
+    !(
     conid &&
     (database || singleDatabase) &&
     (driver?.databaseEngineTypes?.includes('sql') || driver?.databaseEngineTypes?.includes('document'))
@@ -78,7 +84,7 @@
 <WidgetColumnBarItem
   title={_t('widget.databaseContent', { defaultMessage: 'Database content' })}
   name="dbObjectsFocused"
-  skip={conid && (database || singleDatabase)}
+  skip={treeMode || (conid && (database || singleDatabase))}
   positiveCondition={correctCloudStatus}
 >
   <WidgetsInnerContainer>
